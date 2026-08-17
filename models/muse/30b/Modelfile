@@ -1,5 +1,7 @@
 # Muse Glimmer 30B
-# Known-good Ollama source (default tag resolves to ~18 GB 4-bit).
+# Known-good Ollama source: the dflash tag carries the same Q4_K_M weights and
+# the same CLIP projector as the plain 30b tag (identical layer digests) plus a
+# 1.6 GB dFlash draft model for speculative decoding. Requires Ollama 0.32.8+.
 #
 # One profile serves both 24 GB and 32 GB cards. There is no per-GPU split
 # because context is capped by the source, not by VRAM: the packaged GGUF is
@@ -8,8 +10,12 @@
 # RoPE scaling this GGUF does not carry.
 #
 # 32:2 GQA keeps the KV cache near 26 KB/token, so ~3.5 GB of cache at full
-# context fits alongside ~18 GB of weights even on a 24 GB card.
-# Verified on a 5090: 16 GB resident, 100% GPU, no CPU offload.
+# context fits alongside ~18 GB of weights and the ~4 GB the draft model adds.
+# Verified on a 4090: ~20 GB resident, 100% GPU, no CPU offload at 131072.
+# That leaves only ~4 GB spare on a 24 GB card, so drop to 98304 if a desktop
+# session or a second process is also holding VRAM.
+#
+# draft_num_predict comes from the source params (3) and is left unpinned.
 #
 # Create:
 #   ollama create odytrice/muse:30b -f Modelfile
@@ -22,7 +28,7 @@
 #   ollama push odytrice/muse:30b
 #   ollama push odytrice/muse:latest
 
-FROM muse-glimmer:30b
+FROM muse-glimmer:30b-q4_K_M-dflash
 
 PARAMETER num_ctx 131072
 PARAMETER num_gpu 999

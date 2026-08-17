@@ -15,17 +15,42 @@ general chat.
 
 ## Tags
 
-| Tag | Quantization | `num_ctx` |
-|---|---|---|
-| `odytrice/muse:30b` | Ollama 4-bit (~18 GB) | 131072 |
-| `odytrice/muse:latest` | Ollama 4-bit (~18 GB) | 131072 |
+| Tag | Quantization | `num_ctx` | Speculative decoding |
+|---|---|---|---|
+| `odytrice/muse:30b` | Ollama Q4_K_M (~18 GB) | 131072 | dFlash draft (+1.6 GB) |
+| `odytrice/muse:latest` | Ollama Q4_K_M (~18 GB) | 131072 | dFlash draft (+1.6 GB) |
 
 Both tags are the same build from `30b/Modelfile`; `latest` is the convenience
 alias so `ollama run odytrice/muse` works.
 
-Ollama publishes only `30b` (~18 GB) and `30b-mlx` (~21 GB, Apple silicon);
-there is no `q8_0` or `bf16` tag to build a higher-precision variant from the
-way `gemma4:5090-12b` has one.
+Ollama publishes only `30b` (~18 GB), `30b-q4_K_M-dflash` (~19.8 GB) and
+`30b-mlx` (~21 GB, Apple silicon); there is no `q8_0` or `bf16` tag to build a
+higher-precision variant from the way `gemma4:5090-12b` has one.
+
+## Speculative decoding
+
+These profiles build on `muse-glimmer:30b-q4_K_M-dflash` rather than the plain
+`30b` tag. It is not a different quantization — the model and projector layer
+digests are byte-identical to `30b`. It adds a 1.6 GB dFlash draft model that
+proposes tokens the 30B verifies in batch, and sets `draft_num_predict 3`.
+Output quality is unchanged by construction; only decode speed moves.
+
+The speedup depends entirely on how predictable the output is. Measured on a
+4090 at 131072, `temperature 0`, both builds fully resident on GPU:
+
+| Workload | Plain `30b` | dflash | Gain |
+|---|---|---|---|
+| Verbatim copy / edit of supplied text | 39.3 tok/s | 55.9 tok/s | 1.42x |
+| Open-ended code + explanation | 39.3 tok/s | 40.5 tok/s | 1.02x |
+
+So it is close to free on refactors, diffs, rewrites, and structured or
+repetitive output, and close to nothing on open-ended reasoning. Since the
+agentic workloads this model targets skew toward reading and editing existing
+text, the trade is worth the VRAM here — but on a card where the extra ~4 GB
+would force CPU offload, build from plain `muse-glimmer:30b` instead and lose
+nothing but the speedup.
+
+Requires Ollama 0.32.8 or newer; older clients cannot load the draft layer.
 
 ## Upstream
 
@@ -66,8 +91,16 @@ This is why there is one profile instead of a per-GPU pair: the extra VRAM on a
 higher-precision build — Unsloth's `UD-Q6_K_XL` at 20-22 GB — which Ollama's
 library does not publish; see Notes.
 
-Verified on a 5090: 16 GB resident, `100% GPU`, no CPU offload at 131072.
-If `ollama ps` does show CPU offload, drop to 98304.
+The draft model narrows the margin. Verified on a 4090: ~20 GB resident,
+`100% GPU`, no CPU offload at 131072 — about 4 GB spare on a 24 GB card, down
+from roughly 8 GB before the draft layer. That is still a clean fit on a
+headless card, but a desktop session holding 3-4 GB will consume most of what
+is left. If `ollama ps` shows CPU offload, drop to 98304 before considering the
+plain `30b` source.
+
+`ollama ps` misreports SIZE for draft builds — it showed 2.4 GB against an
+actual ~20 GB of VRAM. Trust `nvidia-smi` for footprint and read `ollama ps`
+only for the PROCESSOR column.
 
 ## Sampling
 
@@ -86,9 +119,14 @@ The model exposes adjustable reasoning effort (`low`, `medium`, `high`,
 `xhigh`) to trade compute against answer depth. These profiles do not pin a
 level; set it per request.
 
+`draft_num_predict 3` also arrives from the source and is left unpinned in the
+Modelfile. It is how many tokens the draft model proposes per verification
+step; raising it trades a larger wasted batch on a rejected guess against a
+longer accepted run. 3 is conservative and caps the speedup ceiling.
+
 ## Notes
 
-The profiles build on the default `muse-glimmer:30b` Ollama tag rather than a
+The profiles build on a published `muse-glimmer` Ollama tag rather than a
 direct Hugging Face GGUF import, following the same compatibility precedent as
 the Qwen 3.6 / 3.8 profiles.
 
