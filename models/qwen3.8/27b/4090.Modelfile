@@ -1,6 +1,8 @@
 # Qwen 3.8 27B - RTX 4090 (24 GB VRAM)
 # Known-good Ollama source (default tag resolves to Q4_K_M, ~18 GB).
-# Context is held at 131072 to preserve KV cache headroom on 24 GB.
+# Context is held at 131072. 163840 measured 100% GPU at load, but proved
+# unstable on a desktop card once VRAM use fluctuates; 196608 offloads
+# outright (~42% of baseline t/s).
 #
 # Create:
 #   ollama create odytrice/qwen3.8:4090-27b -f 4090.Modelfile

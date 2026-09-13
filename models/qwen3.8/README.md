@@ -45,11 +45,14 @@ export OLLAMA_FLASH_ATTENTION=1
 ## Context Size
 
 The 4090 profile uses 131072 context tokens, matching the Qwen 3.6 27B 4090
-profile. This is deliberately conservative: the weights are ~18 GB against
-24 GB of VRAM, but the hybrid attention layout makes the KV cache far cheaper
-per token than a full-attention 27B. If `ollama ps` shows 100% GPU with room to
-spare, 163840 or 196608 is likely reachable — raise it and re-check rather than
-assuming. If it shows any CPU offload, drop to 98304.
+profile. 163840 passed at load (~93.5 t/s, 100% GPU) but proved unstable on a
+desktop card once other VRAM consumers fluctuated; 196608 offloads outright,
+dropping decode to ~42% of baseline (~29.6 t/s against 70.4). Ollama silently
+offloads rather than erroring when a configuration does not fit, and its
+headroom checks happen once at load, so a quiet-desktop pass does not
+guarantee stability. 131072 is the value that holds in practice; arithmetic
+underestimates the context-scaled compute buffer and MTP drafter overhead, so
+treat measured values as authoritative over calculated ones.
 
 The 5090 profile uses the full 262144 native context. Going beyond that requires
 YaRN RoPE scaling, which these profiles do not configure.
