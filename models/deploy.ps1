@@ -49,8 +49,6 @@ $models = @(
   @{ Folder = "qwen3.8\27b"; File = "5090.Modelfile";  Tag = "odytrice/qwen3.8:5090-27b"  },
   @{ Folder = "inkling2\mini"; File = "5090.Modelfile"; Tag = "odytrice/inkling2:5090-mini" },
   @{ Folder = "qwen4\35b";   File = "5090.Modelfile";    Tag = "odytrice/qwen4:5090-35b"    },
-  @{ Folder = "qwen4\35b";   File = "5090-640k.Modelfile"; Tag = "odytrice/qwen4:5090-35b-640k" },
-  @{ Folder = "qwen4\35b";   File = "5090-1m.Modelfile";   Tag = "odytrice/qwen4:5090-35b-1m"   },
   @{ Folder = "muse\30b";    File = "Modelfile";      Tag = "odytrice/muse:30b"          },
   @{ Folder = "muse\30b";    File = "Modelfile";      Tag = "odytrice/muse:latest"       }
 )

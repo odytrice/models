@@ -1,19 +1,25 @@
-# Qwen4 35B-A3B - RTX 5090 (32 GB VRAM), 576K context - default profile
+# Qwen4 35B-A3B - RTX 5090 (32 GB VRAM), 512K context
 # Known-good Ollama source (qwen4exp, Q4_K_M, 36 GB on disk). Requires Ollama
 # 0.40.21+. 20.2 GB of weights go to VRAM; the 13.4 GB Engram/PLE n-gram table
-# (per_layer_token_embd) stays memory-mapped in system RAM automatically.
+# (per_layer_token_embd) stays memory-mapped in system RAM automatically
+# (needs ~14 GB free RAM).
 #
-# Largest context that fits fully on the GPU at q8_0 KV with a safe margin:
-#   num_ctx 589824         10 attention layers + indexer at q8_0 = 7.6 GB of
+# Sized so the same 5090 can also drive the Windows desktop:
+#   num_ctx 524288         10 attention layers + indexer at q8_0 = 6.8 GB of
 #                          cache. Each extra 64K costs ~1 GB (KV + compute).
-#   num_batch 128          compute buffer ~1.5 GB at 576K.
-#   draft_num_predict 0    skips the MTP draft head (~2.4 GB at 576K) and is
-#                          faster on prose, code and long-context prompts.
-# Measured: 31,060 / 32,607 MiB (1.55 GB spare), flat through 555K-token fills;
-# 33/33 needles correctly paired across 3 seeds (depths 1-99%).
+#   num_batch 128          compute buffer ~1.35 GB; same prefill speed as 64.
+#                          Stock 512 does not fit at this context.
+#   draft_num_predict 0    skips the MTP drafter (~2.3 GB at 512K), which is
+#                          slower on prose, code and long-context prompts.
+#   num_gpu 999            every layer and the whole KV cache on the GPU.
+#                          Offloading layers or experts to the CPU cuts
+#                          prefill speed several-fold.
+# Measured: 30,044 MiB used, ~2.1 GB still allocatable - room for a 1.2-1.7 GB
+# desktop. Flat through a 491K-token fill; needles recalled at 5-95% depth.
 #
 # Requires OLLAMA_KV_CACHE_TYPE=q8_0 and OLLAMA_FLASH_ATTENTION=1 on the
-# server, with nothing else on the 5090 (display on the iGPU).
+# server. The default f16 cache nearly doubles the KV size and will not fit;
+# q4_0 fits more context but long-context recall became unreliable in testing.
 #
 # Create:
 #   ollama create odytrice/qwen4:5090-35b -f 5090.Modelfile
@@ -26,7 +32,7 @@
 
 FROM qwen4:latest
 
-PARAMETER num_ctx 589824
+PARAMETER num_ctx 524288
 PARAMETER num_batch 128
 PARAMETER num_gpu 999
 PARAMETER draft_num_predict 0
