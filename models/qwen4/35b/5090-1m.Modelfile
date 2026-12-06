@@ -1,0 +1,37 @@
+# Qwen4 35B-A3B - RTX 5090 (32 GB VRAM), full 1M context
+# Known-good Ollama source (qwen4exp, Q4_K_M, 36 GB on disk). Requires Ollama
+# 0.40.21+. 20.2 GB of weights go to VRAM; the 13.4 GB Engram/PLE n-gram table
+# (per_layer_token_embd) stays memory-mapped in system RAM automatically.
+#
+# Full 1,048,576 context with every layer and the whole KV cache on the GPU.
+# REQUIRES OLLAMA_KV_CACHE_TYPE=q4_0 on the server. Three settings make it fit:
+#   num_ctx 1048576        10 attention layers + indexer at q4_0 = 7.2 GB of
+#                          cache (q8_0 would be 13.6 GB and does not fit).
+#   num_batch 64           compute buffer 2.25 GB at 1M. Batch 128 would leave
+#                          ~0.8 GB spare; 64 leaves 1.23 GB.
+#   draft_num_predict 0    skips the MTP draft head (+2.5 KiB/token f16 KV and
+#                          ~1 GB compute). Drafting off is also faster on prose,
+#                          code and long-context prompts.
+# Measured: 31,376 / 32,607 MiB, flat through a 1.01M-token fill; needles
+# recalled at every depth from 1% to 99%.
+#
+# On a q8_0 server this profile needs ~38 GB and will spill to CPU or fail.
+# Use 5090.Modelfile (512K) there instead.
+#
+# Requires OLLAMA_KV_CACHE_TYPE=q4_0 and OLLAMA_FLASH_ATTENTION=1 on the server.
+#
+# Create:
+#   ollama create odytrice/qwen4:5090-35b-1m -f 5090-1m.Modelfile
+#
+# Run:
+#   ollama run odytrice/qwen4:5090-35b-1m
+#
+# Push:
+#   ollama push odytrice/qwen4:5090-35b-1m
+
+FROM qwen4:latest
+
+PARAMETER num_ctx 1048576
+PARAMETER num_batch 64
+PARAMETER num_gpu 999
+PARAMETER draft_num_predict 0
