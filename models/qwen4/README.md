@@ -6,18 +6,26 @@ suffix because it needs a different server KV cache type.
 
 ## Tags
 
-| Tag | GPU | Server KV type | `num_ctx` | `num_batch` | Speculative decoding |
-|---|---|---|---|---|---|
-| `odytrice/qwen4:5090-35b-1m` | RTX 5090 (32 GB Blackwell) | **`q4_0` (required)** | 1048576 | 64 | off (`draft_num_predict 0`) |
-| `odytrice/qwen4:5090-35b` | RTX 5090 (32 GB Blackwell) | `q8_0` | 524288 | 128 | off (`draft_num_predict 0`) |
+| Tag | Role | GPU | Server KV type | `num_ctx` | `num_batch` | Speculative decoding |
+|---|---|---|---|---|---|---|
+| `odytrice/qwen4:5090-35b` | **Default** | RTX 5090 (32 GB Blackwell) | `q8_0` or `q4_0` | 524288 | 128 | off (`draft_num_predict 0`) |
+| `odytrice/qwen4:5090-35b-1m` | Long-context | RTX 5090 (32 GB Blackwell) | **`q4_0` (required)** | 1048576 | 64 | off (`draft_num_predict 0`) |
 
-`OLLAMA_KV_CACHE_TYPE` is a server-wide setting, so pick the tag that matches
-the server:
+**Use the 512K tag by default.** It runs on either server KV type, keeps
+generous VRAM headroom, and fills twice as fast as 1M (a full fill is ~6 min
+vs ~15 min). Switch to the 1M tag only when a single context genuinely needs
+more than ~500K tokens.
 
-- **q4_0 server → `5090-35b-1m`.** Full 1M context, everything on the GPU.
-- **q8_0 server → `5090-35b`.** 512K with full-precision-ish cache. The 1M tag
-  on a q8_0 server would need ~38 GB and spills to CPU or fails to load.
-- The 512K tag also runs on a q4_0 server, silently with q4_0 KV.
+`OLLAMA_KV_CACHE_TYPE` is a server-wide setting, and it decides what each tag
+costs:
+
+| Server KV | `5090-35b` (512K) | `5090-35b-1m` (1M) |
+|---|---|---|
+| `q8_0` | 30,062 MiB, 2.5 GB spare (validated, 5/5 needles at 491K) | ~38 GB: spills to CPU or fails to load. Do not use |
+| `q4_0` | 26,846 MiB, 5.8 GB spare (q4_0 KV) | 31,376 MiB, 1.2 GB spare (validated, 11/11 needles at 1.01M) |
+
+Only one model fits in VRAM at a time, so Ollama swaps between the two tags
+on demand (~12 s load, plus the Engram warm-up described below).
 
 There is no 4090 profile: the weights alone take 20.2 GB of VRAM.
 
@@ -96,7 +104,8 @@ Alternatives considered for 1M:
 
 ### 512K (`5090-35b`)
 
-q8_0 KV, batch 128, draft off: **30,062 MiB** (2.5 GB spare). At stock settings
+q8_0 KV, batch 128, draft off: **30,062 MiB** (2.5 GB spare). On a q4_0
+server the same tag loads at **26,846 MiB** (KV 2,880 + 720 MiB, 5.8 GB spare). At stock settings
 (batch 512, MTP drafting on) 512K does not fit on the GPU and Ollama spills
 layers to CPU (54% GPU, ~100 tok/s).
 

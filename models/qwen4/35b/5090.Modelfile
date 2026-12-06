@@ -1,4 +1,4 @@
-# Qwen4 35B-A3B - RTX 5090 (32 GB VRAM), 512K context at q8_0 KV
+# Qwen4 35B-A3B - RTX 5090 (32 GB VRAM), 512K context - default profile
 # Known-good Ollama source (qwen4exp, Q4_K_M, 36 GB on disk). Requires Ollama
 # 0.40.21+. 20.2 GB of weights go to VRAM; the 13.4 GB Engram/PLE n-gram table
 # (per_layer_token_embd) stays memory-mapped in system RAM automatically.
@@ -11,8 +11,8 @@
 #                          faster on prose, code and long-context prompts.
 # Measured: 30,062 / 32,607 MiB, flat through a 491K-token fill; 5/5 needles.
 #
-# Requires OLLAMA_KV_CACHE_TYPE=q8_0 and OLLAMA_FLASH_ATTENTION=1 on the server
-# (on a q4_0 server it still runs, with q4_0 KV). For 1M use 5090-1m.Modelfile.
+# Built for OLLAMA_KV_CACHE_TYPE=q8_0; on a q4_0 server it runs with q4_0 KV at
+# 26,846 MiB. Needs OLLAMA_FLASH_ATTENTION=1. For 1M use 5090-1m.Modelfile.
 #
 # Create:
 #   ollama create odytrice/qwen4:5090-35b -f 5090.Modelfile
