@@ -1,0 +1,34 @@
+# Inkling 2 Mini - RTX 5090 (32 GB VRAM)
+# Known-good Ollama source (IQ4_NL, ~19 GB incl. vision projector and dflash
+# draft model). Requires Ollama 0.40.21+; 0.40.18 fails to load with
+# "tensor 'joint_proj.weight' has wrong shape".
+#
+# 512K context at q8_0 KV. Three settings make it fit:
+#   num_ctx 524288         8 global-attention KV caches x 17 KiB/token at q8_0
+#                          = 8.5 GB of cache at 512K.
+#   num_batch 128          default 512 sizes the compute buffer at 3.7 GB and
+#                          crashes on the first request at 512K; 256 loads but
+#                          froze the host during a ~490K-token fill. 128 held a
+#                          473K-token fill at a flat 30.0 GB / 32.6 GB.
+#   draft_num_predict 0    skips loading the dflash draft model, which would add
+#                          ~3 GB at 512K (its own f16 KV cache ignores
+#                          OLLAMA_KV_CACHE_TYPE). Draft off is also faster on
+#                          prose and long-context prompts.
+#
+# Requires OLLAMA_KV_CACHE_TYPE=q8_0 and OLLAMA_FLASH_ATTENTION=1 on the server.
+#
+# Create:
+#   ollama create odytrice/inkling2:5090-mini -f 5090.Modelfile
+#
+# Run:
+#   ollama run odytrice/inkling2:5090-mini
+#
+# Push:
+#   ollama push odytrice/inkling2:5090-mini
+
+FROM inkling-2-mini:latest
+
+PARAMETER num_ctx 524288
+PARAMETER num_batch 128
+PARAMETER num_gpu 999
+PARAMETER draft_num_predict 0
