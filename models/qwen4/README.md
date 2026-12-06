@@ -1,24 +1,37 @@
 # Qwen4
 
 Qwen4 profiles for Ollama under the shared `odytrice/qwen4` model name. Tags
-encode target GPU and size as `<gpu>-<size>`; the max variant adds its context
-size as a suffix.
+encode target GPU and size as `<gpu>-<size>`; the larger-context variants add
+their context size as a suffix.
 
 ## Tags
 
-| Tag | Role | GPU | `num_ctx` | `num_batch` | VRAM | Speculative decoding |
+| Tag | Role | Server KV type | `num_ctx` | `num_batch` | VRAM | Needles near full (strict) |
 |---|---|---|---|---|---|---|
-| `odytrice/qwen4:5090-35b` | **Default** | RTX 5090 (32 GB Blackwell) | 589824 (576K) | 128 | 31,060 MiB, 1.55 GB spare | off (`draft_num_predict 0`) |
-| `odytrice/qwen4:5090-35b-640k` | Max | RTX 5090 (32 GB Blackwell) | 655360 (640K) | 64 | 31,836 MiB, 0.77 GB spare | off (`draft_num_predict 0`) |
+| `odytrice/qwen4:5090-35b` | **Default** | `q8_0` | 589824 (576K) | 128 | 31,060 MiB, 1.55 GB spare | 33/33 |
+| `odytrice/qwen4:5090-35b-640k` | Max at q8_0 | `q8_0` | 655360 (640K) | 64 | 31,836 MiB, 0.77 GB spare | 22/22 |
+| `odytrice/qwen4:5090-35b-1m` | Full 1M, opt-in | **`q4_0` (required)** | 1048576 (1M) | 64 | 31,376 MiB, 1.23 GB spare | 19/27 (one bad run) |
 
-Both tags need `OLLAMA_KV_CACHE_TYPE=q8_0` on the server and assume the whole
-5090 is free (display on the CPU's iGPU, so the card idles at 0 MiB). **Use the
-576K tag by default.** The 640K tag is the most q8_0 context that fits; it
-leaves under 0.8 GB, so anything else that allocates on the 5090 can push it
-over. Switch to it only when a single context genuinely needs the extra 64K.
+All three target the RTX 5090 (32 GB Blackwell), run every layer and the whole
+KV cache on the GPU, turn speculative decoding off (`draft_num_predict 0`),
+and assume the whole 5090 is free (display on the CPU's iGPU, so the card
+idles at 0 MiB).
 
-Only one model fits in VRAM at a time, so Ollama swaps between the two tags
-on demand (~12 s load, plus the Engram warm-up described below).
+**Use the 576K tag by default.** The 640K tag is the most q8_0 context that
+fits; it leaves under 0.8 GB, so anything else that allocates on the 5090 can
+push it over. The 1M tag reaches native context only by quantizing the KV
+cache to q4_0, and that has real costs (see
+[1M trade-offs](#1m-5090-35b-1m-trade-offs)):
+
+- Recall near full context is not reliable: one of three near-full fills
+  missed a needle, mislabeled the codes after it and invented one.
+- `OLLAMA_KV_CACHE_TYPE` is server-wide, so switching to q4_0 lowers cache
+  precision for every model on the server. On a q8_0 server the 1M tag needs
+  ~38 GB and spills to CPU or fails to load.
+- A full fill takes ~15 min, and decode drops to ~34 tok/s at ~1M.
+
+Only one model fits in VRAM at a time, so Ollama swaps between tags on demand
+(~12 s load, plus the Engram warm-up described below).
 
 There is no 4090 profile: the weights alone take 20.2 GB of VRAM.
 
@@ -61,10 +74,10 @@ each extra 64K of context costs **1,016 MiB** of VRAM (measured).
 ## Environment
 
 ```
-set OLLAMA_KV_CACHE_TYPE=q8_0
+set OLLAMA_KV_CACHE_TYPE=q8_0      # q4_0 for 5090-35b-1m
 set OLLAMA_FLASH_ATTENTION=1
 
-export OLLAMA_KV_CACHE_TYPE=q8_0
+export OLLAMA_KV_CACHE_TYPE=q8_0   # q4_0 for 5090-35b-1m
 export OLLAMA_FLASH_ATTENTION=1
 ```
 
@@ -116,20 +129,39 @@ its code is reported under the right vault number.
 | 512K (q8_0, previous default) | 490,900 (94%) | 5.9 min | 5/5 (5–95%) | 60 tok/s | flat 30,062 MiB | 58 °C |
 | `5090-35b` 576K, 3 seeds | 551,260–555,824 (94%) | 6.5 min each | **33/33** (11 per seed, 1–99%) | 52–55 tok/s | flat 31,060 MiB | — |
 | `5090-35b-640k`, 2 seeds | 616,005–616,481 (94%) | 8.0 min each | **22/22** (11 per seed, 1–99%) | 48–51 tok/s | flat 31,836 MiB | 61 °C |
+| `5090-35b-1m` (q4_0), seed 11 | 986,783 (94%) | 14.1 min | 5/5 (5–95%) | 34.5 tok/s | flat 31,376 MiB | 72 °C |
+| `5090-35b-1m` (q4_0), seed 23 | 1,009,870 (96%) | 14.6 min | 11/11 (1–99%) | 34.2 tok/s | flat 31,376 MiB | 73 °C |
+| 1M q4_0 capped at 1,000,000, seed 31 | 953,484 (95%) | 13.3 min | **3/11**: 20% missed, later codes shifted one vault, vault 99 invented | 36.2 tok/s | flat 30,942 MiB | — |
 
 Needle retrieval is the easy case; multi-hop reasoning over a full window is
 untested.
 
-### 1M at q4_0 KV: tested and retired
+### 1M (`5090-35b-1m`): trade-offs
 
-A 1M profile (`num_ctx` 1,048,576, later 1,000,000) fits only with
-`OLLAMA_KV_CACHE_TYPE=q4_0` (31,376 MiB at batch 64; ~38 GB at q8_0). It
-passed two near-full fills (5/5 at 987K, 11/11 at 1.01M), but a third run at
-953K missed the 20% needle, shifted every later code onto the wrong vault and
-invented a code for vault 99 (3/11 strict). Recall near 1M at q4_0 is good
-but not reliable, and the q4_0 setting is server-wide, so it would also
-degrade every other model. It was dropped in favor of q8_0 at 576K/640K.
-Other routes to 1M were also rejected:
+The 1M tag fits only with `OLLAMA_KV_CACHE_TYPE=q4_0` on the server:
+
+| Item | Size |
+|---|---|
+| Weights | 20,164 MiB |
+| KV cache (q4_0, 1,048,576 cells) | 5,760 + 1,440 MiB |
+| Compute buffer (batch 64) | 2,252 MiB |
+| Vision compute | 248 MiB |
+| **Total (`nvidia-smi`)** | **31,376 MiB, 1.23 GB spare** |
+
+It passed two near-full fills, but a third went wrong (see Validation): it
+missed the 20% needle, shifted every later code onto the wrong vault, and
+invented a code for vault 99. That run used `num_ctx 1,000,000`, which
+changes only how many cells are allocated, not how attention works, so the
+failure is attributed to q4_0 KV near full context rather than to the cap.
+Recall at 1M is usually right but not dependable. The q8_0 tags passed all 55
+needles.
+
+Because the KV type is server-wide, running the 1M tag means switching the
+whole server to q4_0 (and restarting Ollama). The 576K/640K tags still load
+on a q4_0 server (with smaller q4_0 caches), but every model on the server
+then runs at the lower cache precision.
+
+Other routes to 1M were rejected:
 
 | Option | Result |
 |---|---|
@@ -139,14 +171,14 @@ Other routes to 1M were also rejected:
 
 ## Performance
 
-Measured on xeon-ai (Ollama 0.40.21) with the retired 1M q4_0 build (batch 64,
-draft off), thinking off, median of 3 runs, unique prefix per prompt to defeat
-prefix caching. Short-context numbers carry over to both current tags (same
-weights, same draft-off decode); the ~1M rows are for reference. Stock
+Measured on xeon-ai (Ollama 0.40.21) with `5090-35b-1m` on a q4_0 server
+(batch 64, draft off), thinking off, median of 3 runs, unique prefix per prompt to defeat
+prefix caching. Short-context numbers carry over to the q8_0 tags (same weights,
+same draft-off decode). Stock
 column: `qwen4:latest` at `num_ctx 49152`, batch 512, q8_0, drafting on.
 Near-full fills of the current tags are in the Validation table above.
 
-| Test | Stock | Tuned (1M q4_0 build) |
+| Test | Stock | `5090-35b-1m` |
 |---|---|---|
 | Prefill ~2K, right after load | 709 tok/s | 628 tok/s |
 | Prefill ~30K, right after load | 1,058 tok/s | 929 tok/s |

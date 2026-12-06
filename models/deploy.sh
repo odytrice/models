@@ -51,6 +51,7 @@ MODELS=(
   "inkling2/mini|5090.Modelfile|odytrice/inkling2:5090-mini"
   "qwen4/35b|5090.Modelfile|odytrice/qwen4:5090-35b"
   "qwen4/35b|5090-640k.Modelfile|odytrice/qwen4:5090-35b-640k"
+  "qwen4/35b|5090-1m.Modelfile|odytrice/qwen4:5090-35b-1m"
   "muse/30b|Modelfile|odytrice/muse:30b"
   "muse/30b|Modelfile|odytrice/muse:latest"
 )

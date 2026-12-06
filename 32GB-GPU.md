@@ -146,6 +146,7 @@ Ollama defaults to 4096 tokens. Always increase this after pulling a model.
 | Inkling 2 Mini 5090 (batch 128, draft off) | `odytrice/inkling2:5090-mini` | 524288 | 512K |
 | Qwen4 35B-A3B 5090, default (batch 128, draft off) | `odytrice/qwen4:5090-35b` | 589824 | 576K |
 | Qwen4 35B-A3B 5090, max (batch 64, draft off, 0.8 GB spare) | `odytrice/qwen4:5090-35b-640k` | 655360 | 640K |
+| Qwen4 35B-A3B 5090, 1M (needs q4_0 KV server; recall near full context not reliable) | `odytrice/qwen4:5090-35b-1m` | 1048576 | 1M |
 | GLM-4.7-Flash | `glm-4.7-flash` | 204800 | 200K |
 | Qwen3-Coder 30B-A3B | `qwen3-coder:30b` | 225280 | 220K |
 | Gemma 4 31B Q4 | `gemma4:31b` | 131072 | 128K |
