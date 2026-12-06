@@ -10,7 +10,7 @@ their context size as a suffix.
 |---|---|---|---|---|---|---|
 | `odytrice/qwen4:5090-35b` | **Default** | `q8_0` | 589824 (576K) | 128 | 31,060 MiB, 1.55 GB spare | 33/33 |
 | `odytrice/qwen4:5090-35b-640k` | Max at q8_0 | `q8_0` | 655360 (640K) | 64 | 31,836 MiB, 0.77 GB spare | 22/22 |
-| `odytrice/qwen4:5090-35b-1m` | Full 1M, opt-in | **`q4_0` (required)** | 1048576 (1M) | 64 | 31,376 MiB, 1.23 GB spare | 19/27 (one bad run) |
+| `odytrice/qwen4:5090-35b-1m` | Full 1M, opt-in | **`q4_0` (required)** | 1048576 (1M) | 64 | 31,376 MiB, 1.23 GB spare | 16/16 at 1048576; 3/11 in one run capped at 1,000,000 |
 
 All three target the RTX 5090 (32 GB Blackwell), run every layer and the whole
 KV cache on the GPU, turn speculative decoding off (`draft_num_predict 0`),
@@ -153,8 +153,16 @@ missed the 20% needle, shifted every later code onto the wrong vault, and
 invented a code for vault 99. That run used `num_ctx 1,000,000`, which
 changes only how many cells are allocated, not how attention works, so the
 failure is attributed to q4_0 KV near full context rather than to the cap.
+That attribution is reasoning, not a controlled test: the 1,048,576 build
+itself is 2 for 2 (16/16 needles), and the bad run was on its 1,000,000-cell
+neighbor.
 Recall at 1M is usually right but not dependable. The q8_0 tags passed all 55
 needles.
+
+The published tag was rebuilt on 2026-12-06 with the same parameters as the
+build that passed (registry params verified: `num_ctx 1048576`, `num_batch
+64`), but has not been loaded since, because the server is on q8_0. Load-check
+it (~31,376 MiB) the next time the server is switched to q4_0.
 
 Because the KV type is server-wide, running the 1M tag means switching the
 whole server to q4_0 (and restarting Ollama). The 576K/640K tags still load

@@ -17,7 +17,8 @@
 #
 # Trade-offs - read before using:
 #   - Recall near full context is not reliable at q4_0 KV. Two near-full fills
-#     recalled every needle (5/5 at 987K, 11/11 at 1.01M); a third at 953K
+#     recalled every needle (5/5 at 987K, 11/11 at 1.01M); a third at 953K,
+#     run with num_ctx capped at 1,000,000,
 #     missed one, put later codes under the wrong vault and invented one
 #     (3/11 strict). The q8_0 tags passed 55/55.
 #   - OLLAMA_KV_CACHE_TYPE is server-wide: switching to q4_0 lowers cache
