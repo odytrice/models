@@ -1,28 +1,21 @@
 # Qwen4
 
 Qwen4 profiles for Ollama under the shared `odytrice/qwen4` model name. Tags
-encode target GPU and size as `<gpu>-<size>`; the 1M variant adds a `-1m`
-suffix because it needs a different server KV cache type.
+encode target GPU and size as `<gpu>-<size>`; the max variant adds its context
+size as a suffix.
 
 ## Tags
 
-| Tag | Role | GPU | Server KV type | `num_ctx` | `num_batch` | Speculative decoding |
+| Tag | Role | GPU | `num_ctx` | `num_batch` | VRAM | Speculative decoding |
 |---|---|---|---|---|---|---|
-| `odytrice/qwen4:5090-35b` | **Default** | RTX 5090 (32 GB Blackwell) | `q8_0` or `q4_0` | 524288 | 128 | off (`draft_num_predict 0`) |
-| `odytrice/qwen4:5090-35b-1m` | Long-context | RTX 5090 (32 GB Blackwell) | **`q4_0` (required)** | 1048576 | 64 | off (`draft_num_predict 0`) |
+| `odytrice/qwen4:5090-35b` | **Default** | RTX 5090 (32 GB Blackwell) | 589824 (576K) | 128 | 31,060 MiB, 1.55 GB spare | off (`draft_num_predict 0`) |
+| `odytrice/qwen4:5090-35b-640k` | Max | RTX 5090 (32 GB Blackwell) | 655360 (640K) | 64 | 31,836 MiB, 0.77 GB spare | off (`draft_num_predict 0`) |
 
-**Use the 512K tag by default.** It runs on either server KV type, keeps
-generous VRAM headroom, and fills twice as fast as 1M (a full fill is ~6 min
-vs ~15 min). Switch to the 1M tag only when a single context genuinely needs
-more than ~500K tokens.
-
-`OLLAMA_KV_CACHE_TYPE` is a server-wide setting, and it decides what each tag
-costs:
-
-| Server KV | `5090-35b` (512K) | `5090-35b-1m` (1M) |
-|---|---|---|
-| `q8_0` | 30,062 MiB, 2.5 GB spare (validated, 5/5 needles at 491K) | ~38 GB: spills to CPU or fails to load. Do not use |
-| `q4_0` | 26,846 MiB, 5.8 GB spare (q4_0 KV) | 31,376 MiB, 1.2 GB spare (validated, 11/11 needles at 1.01M) |
+Both tags need `OLLAMA_KV_CACHE_TYPE=q8_0` on the server and assume the whole
+5090 is free (display on the CPU's iGPU, so the card idles at 0 MiB). **Use the
+576K tag by default.** The 640K tag is the most q8_0 context that fits; it
+leaves under 0.8 GB, so anything else that allocates on the 5090 can push it
+over. Switch to it only when a single context genuinely needs the extra 64K.
 
 Only one model fits in VRAM at a time, so Ollama swaps between the two tags
 on demand (~12 s load, plus the Engram warm-up described below).
@@ -56,19 +49,22 @@ of context). Only every fourth block (3, 7, … 39) is attention, with 2 KV head
 of dimension 256, plus a lightning indexer (K only) that picks the top 2,048
 tokens each query attends to. Measured from the server log:
 
-| KV type | Attention | Indexer | Total per token | 512K | 1M |
+| KV type | Attention | Indexer | Total per token | 576K | 1M |
 |---|---|---|---|---|---|
-| q8_0 | 10.6 KiB | 2.7 KiB | 13.3 KiB | 6.8 GB | 13.6 GB |
-| q5_0 | 6.9 KiB | 1.7 KiB | 8.6 KiB | 4.4 GB | 8.8 GB |
-| **q4_0** | 5.6 KiB | 1.4 KiB | **7.0 KiB** | 3.6 GB | **7.2 GB** |
+| q8_0 | 10.6 KiB | 2.7 KiB | 13.3 KiB | 7.7 GB | 13.6 GB |
+| q5_0 | 6.9 KiB | 1.7 KiB | 8.6 KiB | 5.0 GB | 8.8 GB |
+| q4_0 | 5.6 KiB | 1.4 KiB | 7.0 KiB | 4.1 GB | 7.2 GB |
+
+The compute buffer also grows with context (~2.2 KiB per token), so at q8_0
+each extra 64K of context costs **1,016 MiB** of VRAM (measured).
 
 ## Environment
 
 ```
-set OLLAMA_KV_CACHE_TYPE=q4_0      # for 5090-35b-1m  (q8_0 for 5090-35b)
+set OLLAMA_KV_CACHE_TYPE=q8_0
 set OLLAMA_FLASH_ATTENTION=1
 
-export OLLAMA_KV_CACHE_TYPE=q4_0
+export OLLAMA_KV_CACHE_TYPE=q8_0
 export OLLAMA_FLASH_ATTENTION=1
 ```
 
@@ -79,60 +75,78 @@ was verified to load. There is no q6 cache type.
 
 ## Context Size
 
-### 1M (`5090-35b-1m`)
-
 Measured on xeon-ai (RTX 5090 32,607 MiB, display on the CPU's iGPU so the
-5090 starts at 0 MiB):
+5090 starts at 0 MiB), q8_0 KV, all 42 layers on the GPU:
 
-| Item | Size |
-|---|---|
-| Weights | 20,164 MiB |
-| KV cache (q4_0, 1,048,576 cells) | 5,760 + 1,440 MiB |
-| Compute buffer (batch 64) | 2,252 MiB |
-| Vision compute | 248 MiB |
-| **Total (`nvidia-smi`)** | **31,376 MiB, 1.23 GB spare** |
+| `num_ctx` | `num_batch` | VRAM (`nvidia-smi`) | Spare | Verdict |
+|---|---|---|---|---|
+| 524,288 (512K) | 128 | 30,044 MiB | 2.56 GB | previous default |
+| **589,824 (576K)** | **128** | **31,060 MiB** | **1.55 GB** | **default** |
+| **655,360 (640K)** | **64** | **31,808–31,836 MiB** | **0.77 GB** | **max** |
+| 655,360 (640K) | 128 | 32,076 MiB | 0.53 GB | too tight |
+| ~688,000 (672K) | 64 | ~32,300 MiB (est.) | ~0.3 GB | does not fit safely |
 
-Alternatives considered for 1M:
+At stock settings (batch 512, MTP drafting on) even 512K does not fit on the
+GPU and Ollama spills layers to CPU (54% GPU, ~100 tok/s).
+
+### Batch size does not limit prefill
+
+Same 576K tag, warm model, two ~120K-token prompts per batch size (the second
+run is further into the Engram warm-up, so compare within a column):
+
+| `num_batch` | Run 1 | Run 2 |
+|---|---|---|
+| 128 | 1,287 tok/s | 1,742 tok/s |
+| 64 | 1,317 tok/s | 1,765 tok/s |
+| 32 | 1,261 tok/s | 1,519 tok/s (-13%) |
+
+Batch 64 costs nothing and frees ~270 MiB of compute buffer, which is what
+makes 640K fit. Batch 32 starts to cost prefill speed.
+
+### Validation
+
+Load success is not proof of stability (see the Inkling 2 notes), so every
+profile was fill-tested with GPU telemetry and a needle-in-a-haystack check:
+random dictionary text with secret codes inserted at fixed depths, then one
+question asking for every code. Scoring is strict: a needle counts only if
+its code is reported under the right vault number.
+
+| Profile | Prompt tokens | Fill time | Needles (strict) | Decode at that depth | VRAM | GPU peak |
+|---|---|---|---|---|---|---|
+| 512K (q8_0, previous default) | 490,900 (94%) | 5.9 min | 5/5 (5–95%) | 60 tok/s | flat 30,062 MiB | 58 °C |
+| `5090-35b` 576K, 3 seeds | 551,260–555,824 (94%) | 6.5 min each | **33/33** (11 per seed, 1–99%) | 52–55 tok/s | flat 31,060 MiB | — |
+| `5090-35b-640k`, 2 seeds | 616,005–616,481 (94%) | 8.0 min each | **22/22** (11 per seed, 1–99%) | 48–51 tok/s | flat 31,836 MiB | 61 °C |
+
+Needle retrieval is the easy case; multi-hop reasoning over a full window is
+untested.
+
+### 1M at q4_0 KV: tested and retired
+
+A 1M profile (`num_ctx` 1,048,576, later 1,000,000) fits only with
+`OLLAMA_KV_CACHE_TYPE=q4_0` (31,376 MiB at batch 64; ~38 GB at q8_0). It
+passed two near-full fills (5/5 at 987K, 11/11 at 1.01M), but a third run at
+953K missed the 20% needle, shifted every later code onto the wrong vault and
+invented a code for vault 99 (3/11 strict). Recall near 1M at q4_0 is good
+but not reliable, and the q4_0 setting is server-wide, so it would also
+degrade every other model. It was dropped in favor of q8_0 at 576K/640K.
+Other routes to 1M were also rejected:
 
 | Option | Result |
 |---|---|
 | q8_0 KV, all on GPU | ~38 GB, does not fit |
-| q8_0 KV, layers on CPU | Needs ~7 GB moved off. `num_gpu` offloads whole layers from block 0, so blocks 3 and 7 and their 1M-token caches would land in system RAM: long-context prefill and decode on CPU. Rejected |
-| q5_0 KV, batch 64 | ~33.2 GB, 0.6 GB over (832K would fit with ~1.5 GB spare) |
-| q4_0 KV, batch 128 | ~0.8 GB spare. Rejected for margin; batch 64 only gives up ~0.4 GB of compute buffer |
-| **q4_0 KV, batch 64, draft off** | **31.4 GB. Chosen** |
-
-### 512K (`5090-35b`)
-
-q8_0 KV, batch 128, draft off: **30,062 MiB** (2.5 GB spare). On a q4_0
-server the same tag loads at **26,846 MiB** (KV 2,880 + 720 MiB, 5.8 GB spare). At stock settings
-(batch 512, MTP drafting on) 512K does not fit on the GPU and Ollama spills
-layers to CPU (54% GPU, ~100 tok/s).
-
-### Validation
-
-Load success is not proof of stability (see the Inkling 2 notes), so both
-profiles were fill-tested with GPU telemetry every 2 s and a needle-in-a-
-haystack check: random dictionary text with secret codes inserted at fixed
-depths, then one question asking for every code.
-
-| Profile | Prompt tokens | Fill time | Needles | Decode at that depth | VRAM | GPU peak |
-|---|---|---|---|---|---|---|
-| `5090-35b` (q8_0) | 490,900 (94%) | 5.9 min | 5/5 (5–95%) | 60 tok/s | flat 30,062 MiB | 58 °C, 337 W |
-| `5090-35b-1m` (q4_0) | 986,783 (94%) | 14.1 min | 5/5 (5–95%) | 34.5 tok/s | flat 31,376 MiB | 72 °C, 548 W |
-| `5090-35b-1m` (q4_0), new seed | 1,009,870 (96%) | 14.6 min | **11/11 (1–99%)** | 34.2 tok/s | flat 31,376 MiB | 73 °C, 573 W |
-
-q4_0 KV did not cost recall on this test. Needle retrieval is the easy case;
-multi-hop reasoning over a full 1M window is untested.
+| q8_0 KV, layers on CPU | `num_gpu` offloads whole layers from block 0, so blocks 3 and 7 and their 1M-token caches would land in system RAM: long-context prefill and decode on CPU |
+| q5_0 KV, batch 64 | ~33.2 GB, 0.6 GB over |
 
 ## Performance
 
-`5090-35b-1m` on xeon-ai (Ollama 0.40.21, q4_0 server), Modelfile parameters
-only, thinking off, median of 3 runs, unique prefix per prompt to defeat
-prefix caching. Stock column: `qwen4:latest` at `num_ctx 49152`, batch 512,
-q8_0, drafting on.
+Measured on xeon-ai (Ollama 0.40.21) with the retired 1M q4_0 build (batch 64,
+draft off), thinking off, median of 3 runs, unique prefix per prompt to defeat
+prefix caching. Short-context numbers carry over to both current tags (same
+weights, same draft-off decode); the ~1M rows are for reference. Stock
+column: `qwen4:latest` at `num_ctx 49152`, batch 512, q8_0, drafting on.
+Near-full fills of the current tags are in the Validation table above.
 
-| Test | Stock | `5090-35b-1m` |
+| Test | Stock | Tuned (1M q4_0 build) |
 |---|---|---|
 | Prefill ~2K, right after load | 709 tok/s | 628 tok/s |
 | Prefill ~30K, right after load | 1,058 tok/s | 929 tok/s |
@@ -168,7 +182,7 @@ the same. Four-turn `/api/chat` conversation opened with a 60K-token document:
 Changing the thinking level mid-conversation re-renders earlier turns, and the
 recurrent layers cannot rewind to the point of divergence, so the whole
 conversation is reprocessed. In OpenCode, switching reasoning variants inside
-a long session costs one full re-prefill (~15 min at 1M).
+a long session costs one full re-prefill (~8 min at 640K).
 
 ### Speculative decoding (why it is off)
 
@@ -195,8 +209,8 @@ false` or a low level for quick tasks.
 
 ## Notes
 
-- `ollama ps` under-reports the footprint (24.3 GB for the 512K tag vs
-  30.1 GB in `nvidia-smi`); use `nvidia-smi` or the `buffer size` lines in the
+- `ollama ps` under-reports the footprint (23.5 GB for the 576K tag vs
+  31.1 GB in `nvidia-smi`); use `nvidia-smi` or the `buffer size` lines in the
   server log.
 - Parallel requests do not add throughput on a single 5090, and a second
   conversation evicts the first one's prefix cache.
